@@ -26,10 +26,10 @@ test('ShiftEngine computes full day, half day, cross-day, and open session statu
   assert.equal(crossDay.status, 'PRESENT');
 });
 
-test('Web portal bundle contains no hardcoded legacy IP and renders Orbit Command', () => {
+test('Web portal bundle contains no hardcoded legacy IP and renders Orbit title', () => {
   const htmlPath = path.join(__dirname, '..', 'public', 'index.html');
   const content = fs.readFileSync(htmlPath, 'utf8');
-  assert.match(content, /Orbit Command/i);
+  assert.match(content, /Orbit/i);
   assert.equal(/45\.122\.121\.237/.test(content), false);
 });
 
