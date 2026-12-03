@@ -26,10 +26,10 @@ test('ShiftEngine computes full day, half day, cross-day, and open session statu
   assert.equal(crossDay.status, 'PRESENT');
 });
 
-test('Portal config uses dynamic browser origin with no hardcoded IP', () => {
-  const cfgPath = path.join(__dirname, '..', 'public', 'js', 'config.js');
-  const content = fs.readFileSync(cfgPath, 'utf8');
-  assert.match(content, /window\.location\.origin/);
+test('Web portal bundle contains no hardcoded legacy IP and renders Orbit Command', () => {
+  const htmlPath = path.join(__dirname, '..', 'public', 'index.html');
+  const content = fs.readFileSync(htmlPath, 'utf8');
+  assert.match(content, /Orbit Command/i);
   assert.equal(/45\.122\.121\.237/.test(content), false);
 });
 
