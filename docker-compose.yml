@@ -1,0 +1,39 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: orbit-mongodb
+    restart: unless-stopped
+    volumes:
+      - orbit_mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  orbit-api:
+    build: .
+    container_name: orbit-api
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PORT: 8000
+      NODE_ENV: production
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/orbit}
+      JWT_SECRET: ${JWT_SECRET:-change-this-orbit-jwt-secret}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@orbit.app}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-OrbitAdmin@2026}
+      DEFAULT_ADMIN_NAME: ${DEFAULT_ADMIN_NAME:-Orbit Admin}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    volumes:
+      - orbit_uploads:/app/uploads
+
+volumes:
+  orbit_mongodata:
+  orbit_uploads:
