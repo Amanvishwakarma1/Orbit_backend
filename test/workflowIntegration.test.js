@@ -191,6 +191,22 @@ test('Workflow API end-to-end on MongoDB: health, CORS, SSO, tasks, files, comme
     Origin: originHeader,
   };
 
+  // 3b. Password hashing/verification (bcryptjs) & timing-safe unknown login check
+  const cryptoMod = await import('../src/modules/workflow-v1/utils/crypto.js');
+  const { validateUploadedFileSignature } = await import('../src/modules/workflow-v1/utils/fileSignature.js');
+  const pwHash = await cryptoMod.hashPassword('SecretPass123!');
+  assert.equal(await cryptoMod.verifyPassword(pwHash, 'SecretPass123!'), true);
+  assert.equal(await cryptoMod.verifyPassword(pwHash, 'WrongPass'), false);
+  const badLoginRes = await fetch(`${baseUrl}/api/workflow/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: originHeader },
+    body: JSON.stringify({ email: 'nonexistent@hydromaterials.test', password: 'Password123!' }),
+  });
+  assert.equal(badLoginRes.status, 401);
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  const pngSig = await validateUploadedFileSignature(pngHeader, 'preview.png', 'image/png');
+  assert.equal(pngSig.detectedMime, 'image/png');
+
   // 4. Error handling under Express 4 (missing task -> 404 JSON via workflow errorHandler)
   const missingTaskRes = await fetch(
     `${baseUrl}/api/workflow/v1/tasks/00000000-0000-4000-8000-000000000099`,

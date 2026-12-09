@@ -38,9 +38,9 @@ import { buildPasswordResetEmail, buildVerificationEmail } from '../../utils/mai
 import { provisionEmployeeForMember } from '../roles/roles.service.js';
 import { TOKEN_TTL_MS } from './auth.constants.js';
 
-// Precomputed dummy Argon2id-shaped check mitigates user-enumeration timing leaks on unknown emails
+// Precomputed dummy bcrypt check mitigates user-enumeration timing leaks on unknown emails
 const DUMMY_PASSWORD_HASH =
-  '$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHR2YWx1ZTEyMw$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  '$2b$10$CwTycUXWue0Thq9StjUM0uJ8uZ5qP0lD2lJ9e/0J0vC/4f5lD2lJ9e';
 
 export function toSafeUser(user) {
   return {

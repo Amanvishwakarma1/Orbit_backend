@@ -1,21 +1,19 @@
 import crypto from 'node:crypto';
-import argon2 from 'argon2';
+import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { UnauthorizedError } from './AppError.js';
 
 export async function hashPassword(plainPassword) {
-  return argon2.hash(plainPassword, {
-    type: argon2.argon2id,
-    memoryCost: 65536,
-    timeCost: 3,
-    parallelism: 1,
-  });
+  return bcrypt.hash(String(plainPassword), 10);
 }
 
 export async function verifyPassword(passwordHash, plainPassword) {
   try {
-    return await argon2.verify(passwordHash, plainPassword);
+    if (!passwordHash || !String(passwordHash).startsWith('$2')) {
+      return false;
+    }
+    return await bcrypt.compare(String(plainPassword), String(passwordHash));
   } catch {
     return false;
   }
