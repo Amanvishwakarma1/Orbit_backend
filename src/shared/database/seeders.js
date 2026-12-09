@@ -1,3 +1,350 @@
+const mongoose = require('mongoose');
+
+const CIVIL_STARTUP_DUMMY_EMPLOYEES = [
+  {
+    id: 'CIV01',
+    empCode: 'CIV01',
+    name: 'Aarav Kulkarni',
+    email: 'aarav.kulkarni@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'MANAGER',
+    designation: 'OFFICE',
+    gender: 'Male',
+    department: 'Project Management',
+    jobTitle: 'Senior Civil Project Manager',
+    location: 'Noida HQ',
+    placeOfDuty: 'Sector 62 Corporate Office, Noida',
+    reportingManager: 'HMPL01',
+    phoneNo: '+91-9810412001',
+    nationality: 'Indian',
+    joiningDate: '2024-02-12',
+    allowedLeaves: 18,
+    openingLeaveBalance: 6,
+    earnedLeaves: 4,
+    compensationGross: 1440000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV02',
+    empCode: 'CIV02',
+    name: 'Priya Nair',
+    email: 'priya.nair@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'MANAGER',
+    designation: 'OFFICE',
+    gender: 'Female',
+    department: 'Structural Design',
+    jobTitle: 'Lead Structural Engineer',
+    location: 'Noida HQ',
+    placeOfDuty: 'Design Studio, Noida HQ',
+    reportingManager: 'HMPL01',
+    phoneNo: '+91-9810412002',
+    nationality: 'Indian',
+    joiningDate: '2024-03-04',
+    allowedLeaves: 18,
+    openingLeaveBalance: 6,
+    earnedLeaves: 4,
+    compensationGross: 1200000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV03',
+    empCode: 'CIV03',
+    name: 'Rohan Deshmukh',
+    email: 'rohan.deshmukh@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'FIELD_INVOICE_MANAGER',
+    designation: 'FIELD',
+    gender: 'Male',
+    department: 'Site Operations',
+    jobTitle: 'Site Execution Engineer',
+    location: 'Gurugram Sector 62 Site',
+    placeOfDuty: 'Package-I Commercial Tower Site, Gurugram',
+    reportingManager: 'CIV01',
+    phoneNo: '+91-9810412003',
+    nationality: 'Indian',
+    joiningDate: '2024-04-15',
+    allowedLeaves: 18,
+    openingLeaveBalance: 5,
+    earnedLeaves: 3,
+    compensationGross: 840000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV04',
+    empCode: 'CIV04',
+    name: 'Ananya Verma',
+    email: 'ananya.verma@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'OFFICE',
+    gender: 'Female',
+    department: 'QS & Billing',
+    jobTitle: 'Quantity Surveyor & Billing Engineer',
+    location: 'Noida HQ',
+    placeOfDuty: 'Sector 62 Corporate Office, Noida',
+    reportingManager: 'CIV01',
+    phoneNo: '+91-9810412004',
+    nationality: 'Indian',
+    joiningDate: '2024-05-06',
+    allowedLeaves: 18,
+    openingLeaveBalance: 5,
+    earnedLeaves: 3,
+    compensationGross: 780000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV05',
+    empCode: 'CIV05',
+    name: 'Vikramaditya Singh',
+    email: 'vikramaditya.singh@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'FIELD',
+    gender: 'Male',
+    department: 'Site Operations',
+    jobTitle: 'Senior Site Supervisor',
+    location: 'Jewar Expressway Package-II',
+    placeOfDuty: 'Jewar Culvert & Subbase Stretch, Yamuna Expressway',
+    reportingManager: 'CIV01',
+    phoneNo: '+91-9810412005',
+    nationality: 'Indian',
+    joiningDate: '2024-06-10',
+    allowedLeaves: 18,
+    openingLeaveBalance: 4,
+    earnedLeaves: 3,
+    compensationGross: 660000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV06',
+    empCode: 'CIV06',
+    name: 'Sneha Iyer',
+    email: 'sneha.iyer@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'OFFICE',
+    gender: 'Female',
+    department: 'Structural Design',
+    jobTitle: 'BIM & AutoCAD Structural Draftsperson',
+    location: 'Noida HQ',
+    placeOfDuty: 'Design Studio, Noida HQ',
+    reportingManager: 'CIV02',
+    phoneNo: '+91-9810412006',
+    nationality: 'Indian',
+    joiningDate: '2024-07-01',
+    allowedLeaves: 18,
+    openingLeaveBalance: 4,
+    earnedLeaves: 3,
+    compensationGross: 600000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV07',
+    empCode: 'CIV07',
+    name: 'Karthik Reddy',
+    email: 'karthik.reddy@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'FIELD',
+    gender: 'Male',
+    department: 'QA / QC',
+    jobTitle: 'QA/QC Concrete & Materials Engineer',
+    location: 'Dwarka Expressway Batching Plant',
+    placeOfDuty: 'RMC & Aggregates Testing Lab, Dwarka',
+    reportingManager: 'CIV02',
+    phoneNo: '+91-9810412007',
+    nationality: 'Indian',
+    joiningDate: '2024-08-19',
+    allowedLeaves: 18,
+    openingLeaveBalance: 4,
+    earnedLeaves: 2,
+    compensationGross: 720000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV08',
+    empCode: 'CIV08',
+    name: 'Meera Joshi',
+    email: 'meera.joshi@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'OFFICE',
+    gender: 'Female',
+    department: 'Procurement & Contracts',
+    jobTitle: 'Construction Procurement Officer',
+    location: 'Noida HQ',
+    placeOfDuty: 'Sector 62 Corporate Office, Noida',
+    reportingManager: 'CIV01',
+    phoneNo: '+91-9810412008',
+    nationality: 'Indian',
+    joiningDate: '2024-09-09',
+    allowedLeaves: 18,
+    openingLeaveBalance: 4,
+    earnedLeaves: 2,
+    compensationGross: 696000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV09',
+    empCode: 'CIV09',
+    name: 'Devansh Patel',
+    email: 'devansh.patel@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'FIELD',
+    gender: 'Male',
+    department: 'Geotechnical & Survey',
+    jobTitle: 'Land Surveyor & Geotechnical Engineer',
+    location: 'Faridabad Bypass Site',
+    placeOfDuty: 'Soil Investigation & Total Station Camp, Faridabad',
+    reportingManager: 'CIV03',
+    phoneNo: '+91-9810412009',
+    nationality: 'Indian',
+    joiningDate: '2024-10-14',
+    allowedLeaves: 18,
+    openingLeaveBalance: 3,
+    earnedLeaves: 2,
+    compensationGross: 648000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV10',
+    empCode: 'CIV10',
+    name: 'Pooja Chatterjee',
+    email: 'pooja.chatterjee@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'FIELD',
+    gender: 'Female',
+    department: 'HSE Safety',
+    jobTitle: 'Site HSE & Safety Officer',
+    location: 'Gurugram Sector 62 Site',
+    placeOfDuty: 'Package-I Commercial Tower Site, Gurugram',
+    reportingManager: 'CIV03',
+    phoneNo: '+91-9810412010',
+    nationality: 'Indian',
+    joiningDate: '2025-01-06',
+    allowedLeaves: 18,
+    openingLeaveBalance: 3,
+    earnedLeaves: 2,
+    compensationGross: 576000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV11',
+    empCode: 'CIV11',
+    name: 'Siddharth Tiwari',
+    email: 'siddharth.tiwari@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'FIELD',
+    gender: 'Male',
+    department: 'MEP & Utilities',
+    jobTitle: 'Site MEP Coordination Engineer',
+    location: 'Noida Sector 150 Site',
+    placeOfDuty: 'Residential Tower Basement & Utilities Zone, Noida',
+    reportingManager: 'CIV03',
+    phoneNo: '+91-9810412011',
+    nationality: 'Indian',
+    joiningDate: '2025-02-03',
+    allowedLeaves: 18,
+    openingLeaveBalance: 3,
+    earnedLeaves: 2,
+    compensationGross: 684000,
+    primaryWorkMode: 'field',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  },
+  {
+    id: 'CIV12',
+    empCode: 'CIV12',
+    name: 'Neha Rajput',
+    email: 'neha.rajput@hydroinfra.in',
+    password: 'CivilDemo@123',
+    role: 'EMPLOYEE',
+    designation: 'OFFICE',
+    gender: 'Female',
+    department: 'Planning & Controls',
+    jobTitle: 'Primavera Planning Engineer',
+    location: 'Noida HQ',
+    placeOfDuty: 'Sector 62 Corporate Office, Noida',
+    reportingManager: 'CIV01',
+    phoneNo: '+91-9810412012',
+    nationality: 'Indian',
+    joiningDate: '2025-03-10',
+    allowedLeaves: 18,
+    openingLeaveBalance: 3,
+    earnedLeaves: 2,
+    compensationGross: 816000,
+    primaryWorkMode: 'office',
+    canSwitchMode: true,
+    isSystemAccount: false,
+    status: 'ACTIVE'
+  }
+];
+
+async function seedCivilStartupEmployeesOnce(Employee) {
+  const db = mongoose.connection?.db;
+  const markerKey = 'civil_startup_dummy_employees_v1';
+  if (db) {
+    const existingMarker = await db.collection('system_seed_markers').findOne({ _id: markerKey });
+    if (existingMarker) return;
+  }
+
+  let insertedCount = 0;
+  for (const spec of CIVIL_STARTUP_DUMMY_EMPLOYEES) {
+    const byId = await Employee.findByPk(spec.id);
+    if (byId) continue;
+    const byEmail = await Employee.findOne({ where: { email: spec.email } });
+    if (byEmail) continue;
+    await Employee.create({ ...spec });
+    insertedCount += 1;
+  }
+
+  if (db) {
+    await db.collection('system_seed_markers').updateOne(
+      { _id: markerKey },
+      { $set: { seededAt: new Date(), insertedCount } },
+      { upsert: true }
+    );
+  }
+  if (insertedCount > 0) {
+    console.log(`Seeded ${insertedCount} dummy Indian civil-startup employees successfully.`);
+  }
+}
+
 const runSeeders = async (sequelize) => {
   const defaultAdminEmail = (process.env.DEFAULT_ADMIN_EMAIL || 'admin@hydromaterial.com').trim().toLowerCase();
   const defaultAdminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'password123';
@@ -66,6 +413,14 @@ const runSeeders = async (sequelize) => {
     }
   } catch (seedErr) {
     console.error('Failed to seed initial employees:', seedErr);
+  }
+
+  // Seed dummy Indian employees tailored for a civil engineering & infrastructure startup (once per database)
+  try {
+    const Employee = require('../models/Employee');
+    await seedCivilStartupEmployeesOnce(Employee);
+  } catch (seedErr) {
+    console.error('Failed to seed civil startup dummy employees:', seedErr.message);
   }
 
   // Seed initial geofence settings

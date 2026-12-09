@@ -7,6 +7,7 @@ import * as models from './database/models/index.js';
 import { correlationIdMiddleware } from './middleware/correlationId.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createRateLimiter } from './middleware/rateLimiter.js';
+import { syncHydroEmployeesToWorkflow } from './modules/auth/hydroSso.service.js';
 import { createApiRouter } from './routes.js';
 import { getSocketServer, initializeSocketServer } from './sockets/index.js';
 import { readLocalFile, writeLocalFile } from './utils/localStorage.js';
@@ -51,6 +52,11 @@ export async function ensureWorkflowReady() {
           }
         })
       );
+      try {
+        await syncHydroEmployeesToWorkflow();
+      } catch (syncErr) {
+        console.warn('[workflow-v1] Initial HRMS employee sync warning:', syncErr.message);
+      }
       return true;
     })().catch((err) => {
       readyPromise = null;

@@ -52,18 +52,7 @@ function buildFallbackEmail(hydroEmp) {
   return `${code}@hydromaterials.local`;
 }
 
-export async function exchangeHydroSso(rawHydroToken, meta = {}) {
-  if (!rawHydroToken) {
-    throw new UnauthorizedError('Hydro session token is required', 'HYDRO_TOKEN_REQUIRED');
-  }
-
-  let claims;
-  try {
-    claims = jwt.verify(rawHydroToken, env.HYDRO_JWT_SECRET);
-  } catch {
-    throw new UnauthorizedError('Invalid or expired Hydro session token', 'INVALID_HYDRO_TOKEN');
-  }
-
+export async function syncHydroEmployeesToWorkflow({ ensureCurrentEmp = null } = {}) {
   const rawHydroEmployees = await HrmsEmployee.findAll({
     where: {
       status: { [HrmsOp.notIn]: ['PAST', 'past'] },
@@ -81,35 +70,13 @@ export async function exchangeHydroSso(rawHydroToken, meta = {}) {
     department: e.department,
     emp_code: e.empCode || e.emp_code || null,
     job_title: e.jobTitle || e.job_title || null,
+    reporting_manager: e.reportingManager || e.reporting_manager || null,
     status: e.status,
   }));
 
-  const claimId = claims.id != null ? String(claims.id) : null;
-  const claimEmail = claims.email ? normalizeEmail(claims.email) : null;
-
-  let currentHydroEmp = hydroEmployees.find(
-    (e) =>
-      (claimId && String(e.id) === claimId) ||
-      (claimEmail && e.email && normalizeEmail(e.email) === claimEmail)
-  );
-
-  if (!currentHydroEmp) {
-    if (!claimEmail) {
-      throw new UnauthorizedError('Hydro employee profile not found', 'HYDRO_USER_NOT_FOUND');
-    }
-    currentHydroEmp = {
-      id: claimId || 'admin',
-      name: claims.name || claimEmail.split('@')[0],
-      email: claimEmail,
-      role: claims.role || 'ADMIN',
-      designation: claims.role || 'Administrator',
-      department: 'Management',
-      emp_code: claimId || 'ADMIN',
-      status: 'ACTIVE',
-    };
+  if (hydroEmployees.length === 0 && !ensureCurrentEmp) {
+    return { org: null, usersByEmail: new Map(), employeesByHydroKey: new Map(), syncedCount: 0 };
   }
-
-  const currentEmail = buildFallbackEmail(currentHydroEmp);
 
   let org = await Organization.findOne({ where: { slug: 'hydro-materials' } });
   if (!org) {
@@ -137,7 +104,7 @@ export async function exchangeHydroSso(rawHydroToken, meta = {}) {
     });
   }
 
-  const sessionResult = await withTenantTransaction(org.id, async (transaction) => {
+  return withTenantTransaction(org.id, async (transaction) => {
     const deptCache = new Map();
     const existingDepts = await Department.findAll({
       where: { organization_id: org.id },
@@ -165,11 +132,14 @@ export async function exchangeHydroSso(rawHydroToken, meta = {}) {
       return created;
     };
 
-    const listToSync = hydroEmployees.some((e) => buildFallbackEmail(e) === currentEmail)
-      ? hydroEmployees
-      : [currentHydroEmp, ...hydroEmployees];
+    const currentEmail = ensureCurrentEmp ? buildFallbackEmail(ensureCurrentEmp) : null;
+    const listToSync =
+      ensureCurrentEmp && !hydroEmployees.some((e) => buildFallbackEmail(e) === currentEmail)
+        ? [ensureCurrentEmp, ...hydroEmployees]
+        : hydroEmployees;
 
-    let currentUser = null;
+    const usersByEmail = new Map();
+    const employeesByHydroKey = new Map();
 
     for (const hEmp of listToSync) {
       const email = buildFallbackEmail(hEmp);
@@ -239,12 +209,100 @@ export async function exchangeHydroSso(rawHydroToken, meta = {}) {
         if (Object.keys(empUpdates).length > 0) {
           await empRecord.update(empUpdates, { transaction });
         }
+        if (hEmp.id != null) employeesByHydroKey.set(String(hEmp.id), empRecord);
+        if (hEmp.emp_code) employeesByHydroKey.set(String(hEmp.emp_code), empRecord);
+        employeesByHydroKey.set(email, empRecord);
+        employeesByHydroKey.set(name.toLowerCase(), empRecord);
       }
 
-      if (email === currentEmail) {
-        currentUser = user;
+      usersByEmail.set(email, user);
+    }
+
+    for (const hEmp of listToSync) {
+      const ref = String(hEmp.reporting_manager || '').trim();
+      if (!ref) continue;
+      const empRecord = employeesByHydroKey.get(String(hEmp.id)) || employeesByHydroKey.get(buildFallbackEmail(hEmp));
+      const mgrRecord =
+        employeesByHydroKey.get(ref) || employeesByHydroKey.get(ref.toLowerCase());
+      if (empRecord && mgrRecord && !empRecord.manager_id && empRecord.id !== mgrRecord.id) {
+        await empRecord.update({ manager_id: mgrRecord.id }, { transaction });
       }
     }
+
+    return {
+      org,
+      usersByEmail,
+      employeesByHydroKey,
+      syncedCount: listToSync.length,
+    };
+  });
+}
+
+export async function exchangeHydroSso(rawHydroToken, meta = {}) {
+  if (!rawHydroToken) {
+    throw new UnauthorizedError('Hydro session token is required', 'HYDRO_TOKEN_REQUIRED');
+  }
+
+  let claims;
+  try {
+    claims = jwt.verify(rawHydroToken, env.HYDRO_JWT_SECRET);
+  } catch {
+    throw new UnauthorizedError('Invalid or expired Hydro session token', 'INVALID_HYDRO_TOKEN');
+  }
+
+  const rawHydroEmployees = await HrmsEmployee.findAll({
+    where: {
+      status: { [HrmsOp.notIn]: ['PAST', 'past'] },
+    },
+    order: [['id', 'ASC']],
+    raw: true,
+  });
+
+  const claimId = claims.id != null ? String(claims.id) : null;
+  const claimEmail = claims.email ? normalizeEmail(claims.email) : null;
+
+  let currentHydroEmp = rawHydroEmployees.find(
+    (e) =>
+      (claimId && String(e.id) === claimId) ||
+      (claimEmail && e.email && normalizeEmail(e.email) === claimEmail)
+  );
+
+  if (currentHydroEmp) {
+    currentHydroEmp = {
+      id: currentHydroEmp.id,
+      name: currentHydroEmp.name,
+      email: currentHydroEmp.email,
+      role: currentHydroEmp.role,
+      designation: currentHydroEmp.designation,
+      department: currentHydroEmp.department,
+      emp_code: currentHydroEmp.empCode || currentHydroEmp.emp_code || null,
+      job_title: currentHydroEmp.jobTitle || currentHydroEmp.job_title || null,
+      reporting_manager: currentHydroEmp.reportingManager || currentHydroEmp.reporting_manager || null,
+      status: currentHydroEmp.status,
+    };
+  } else {
+    if (!claimEmail) {
+      throw new UnauthorizedError('Hydro employee profile not found', 'HYDRO_USER_NOT_FOUND');
+    }
+    currentHydroEmp = {
+      id: claimId || 'admin',
+      name: claims.name || claimEmail.split('@')[0],
+      email: claimEmail,
+      role: claims.role || 'ADMIN',
+      designation: claims.role || 'Administrator',
+      department: 'Management',
+      emp_code: claimId || 'ADMIN',
+      status: 'ACTIVE',
+    };
+  }
+
+  const currentEmail = buildFallbackEmail(currentHydroEmp);
+  const { org, usersByEmail } = await syncHydroEmployeesToWorkflow({
+    ensureCurrentEmp: currentHydroEmp,
+  });
+  const currentUser = usersByEmail.get(currentEmail);
+
+  const sessionResult = await withTenantTransaction(org.id, async (transaction) => {
 
     await setTransactionConfig(transaction, 'app.current_user_id', currentUser.id);
 
