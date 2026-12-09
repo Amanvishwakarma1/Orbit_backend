@@ -1,21 +1,37 @@
-# dependencies
+# Dependencies
 node_modules/
 
-# uploads/
-uploads/
-
-# env files
+# Environment & Secret Credentials (NEVER commit)
 .env
-.env.local
+.env.*
+!.env.example
+*firebase-service-account*.json
+*service-account*.json
+*.pem
+*.key
 
-# debug & logs
+# Local Storage, Uploads & Backups
+uploads/
+storage/
+documents/
+backups/
+.preview-db/
+*.sqlite
+*.sqlite*
+*.db
+*.zip
+
+# Python artifacts (unused in Node runtime)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Debug & OS files
 npm-debug.*
 yarn-debug.*
 yarn-error.*
-
-# OS files
+logs/
+*.log
 .DS_Store
 Thumbs.db
-
-# Local preview database (npm run preview in the app repo)
-.preview-db/
