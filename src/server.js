@@ -45,6 +45,7 @@ server.on('error', (err) => {
 
 // Initialize Socket.IO Gateway
 const io = initSocketGateway(server);
+let workflowIo = null;
 app.set('io', io);
 HeartbeatMonitorService.setIO(io);
 
@@ -56,6 +57,10 @@ const startServer = async () => {
     await runMigrations(sequelize);
     await runSeeders(sequelize);
     await loadSites();
+    if (typeof app.initWorkflow === 'function') {
+      workflowIo = await app.initWorkflow(server);
+      app.set('workflowIo', workflowIo);
+    }
     
     server.listen(PORT, '0.0.0.0', () => {
       bindAttempts = 0;
@@ -126,6 +131,7 @@ const startServer = async () => {
       console.log('Received shutdown signal, closing server sockets gracefully...');
       try {
         if (io && typeof io.close === 'function') io.close();
+        if (workflowIo && typeof workflowIo.close === 'function') workflowIo.close();
       } catch (e) {}
       if (typeof server.closeAllConnections === 'function') {
         server.closeAllConnections();

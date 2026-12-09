@@ -15,7 +15,7 @@ setInterval(() => {
       attemptsMap.delete(key);
     }
   }
-}, 5 * 60 * 1000); // Cleanup every 5 minutes
+}, 5 * 60 * 1000).unref(); // Cleanup every 5 minutes
 
 /**
  * Middleware to enforce rate limiting on authentication routes (5 failed attempts -> 15 min lock).

@@ -27,6 +27,9 @@ const Op = {
   notIRegexp: Symbol.for('hydro.op.notIRegexp'),
   between: Symbol.for('hydro.op.between'),
   notBetween: Symbol.for('hydro.op.notBetween'),
+  contains: Symbol.for('hydro.op.contains'),
+  notContains: Symbol.for('hydro.op.notContains'),
+  overlap: Symbol.for('hydro.op.overlap'),
   and: Symbol.for('hydro.op.and'),
   or: Symbol.for('hydro.op.or')
 };

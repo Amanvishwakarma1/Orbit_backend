@@ -1,0 +1,10 @@
+{
+  "name": "hydro-workflow-v1",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#sequelize": "./database/sequelizeShim.js",
+    "#s3-client": "./config/s3.js",
+    "#s3-presigner": "./config/s3PresignerStub.js"
+  }
+}

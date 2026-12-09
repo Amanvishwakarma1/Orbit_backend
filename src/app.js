@@ -36,6 +36,14 @@ require('./shared/models/index');
 
 const app = express();
 
+let workflowModulePromise = null;
+function getWorkflowModule() {
+    if (!workflowModulePromise) {
+        workflowModulePromise = import('./modules/workflow-v1/integration.js');
+    }
+    return workflowModulePromise;
+}
+
 // Native Zstandard (zstd) Compression Middleware for high-performance API responses
 app.use((req, res, next) => {
     const acceptEncoding = req.headers['accept-encoding'] || '';
@@ -161,6 +169,25 @@ app.use((req, res, next) => {
     next();
 });
 
+// Raw binary upload/download for Workflow local-storage (backed by Cloudinary + MongoDB)
+// MUST be mounted before express.json() so payloads keep exact binary checksums.
+app.put('/api/workflow/v1/local-storage/upload', express.raw({ type: '*/*', limit: '60mb' }), async (req, res, next) => {
+    try {
+        const wf = await getWorkflowModule();
+        return wf.handleLocalStorageUpload(req, res, next);
+    } catch (err) {
+        return next(err);
+    }
+});
+
+app.get('/api/workflow/v1/local-storage/download', async (req, res, next) => {
+    try {
+        const wf = await getWorkflowModule();
+        return wf.handleLocalStorageDownload(req, res, next);
+    } catch (err) {
+        return next(err);
+    }
+});
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -335,6 +362,25 @@ const registerRoutes = (prefix) => {
 const chatController = require('./modules/chat/controllers/chatController');
 app.post('/api/internal/chat-dispatch', chatController.dispatchInternalMessages);
 
+app.use('/api/workflow/v1', async (req, res, next) => {
+    try {
+        const wf = await getWorkflowModule();
+        const handler = wf.getWorkflowExpressMiddleware();
+        return handler(req, res, next);
+    } catch (err) {
+        return next(err);
+    }
+});
+
+app.initWorkflow = async (httpServer = null) => {
+    const wf = await getWorkflowModule();
+    await wf.ensureWorkflowReady();
+    if (httpServer) {
+        return wf.initWorkflowSockets(httpServer);
+    }
+    return null;
+};
+
 registerRoutes('/api');
 registerRoutes('/api/v1');
 
@@ -384,9 +430,16 @@ if (fs.existsSync(frontendDistPath)) {
 
 // Global CORS Error Handler to ensure error responses always return CORS headers
 app.use((err, req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin;
+    if (origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+    } else {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, X-Requested-With, Origin, x-access-token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, X-Requested-With, Origin, x-access-token, cache-control, X-Organization-Id, X-CSRF-Token, X-Request-Id, x-internal-key');
 
     console.error('Unhandled Application Error:', err);
     res.status(err.status || err.statusCode || 500).json({

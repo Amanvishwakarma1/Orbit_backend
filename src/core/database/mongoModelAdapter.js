@@ -125,8 +125,19 @@ function parseUtcDateRange(dateStr) {
 }
 
 function defineModel(db, modelName, rawAttributes, options = {}) {
-  const collectionName = options.tableName || `${modelName.toLowerCase()}s`;
+  const schemaPrefix = options.schema ? `${options.schema}_` : '';
+  const collectionName = options.tableName
+    ? `${schemaPrefix}${options.tableName}`
+    : `${schemaPrefix}${modelName.toLowerCase()}s`;
+  const mongooseModelName = options.mongooseModelName || (options.schema ? `${options.schema}_${modelName}` : modelName);
   const timestamps = options.timestamps !== false;
+  const hasCreatedAt = timestamps && options.createdAt !== false;
+  const hasUpdatedAt = timestamps && options.updatedAt !== false;
+  const underscored = Boolean(options.underscored);
+  const isParanoid = Boolean(options.paranoid);
+  const deletedAtField = typeof options.deletedAt === 'string'
+    ? options.deletedAt
+    : (underscored ? 'deleted_at' : 'deletedAt');
 
   const attributes = {};
   const fieldAliasMap = new Map();
@@ -213,7 +224,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     }
   }
 
-  const MongooseModel = mongoose.models[modelName] || mongoose.model(modelName, schema, collectionName);
+  const MongooseModel = mongoose.models[mongooseModelName] || mongoose.model(mongooseModelName, schema, collectionName);
 
   const hooks = {
     beforeCreate: [],
@@ -287,6 +298,24 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     return {};
   }
 
+  function flattenContainsCondition(prefix, targetVal, outParts) {
+    if (Array.isArray(targetVal)) {
+      if (targetVal.length > 0) {
+        outParts.push({ [prefix]: { $all: targetVal } });
+      }
+      return;
+    }
+    if (targetVal && typeof targetVal === 'object' && !(targetVal instanceof Date)) {
+      const keys = Object.keys(targetVal);
+      if (keys.length === 0) return;
+      for (const k of keys) {
+        flattenContainsCondition(`${prefix}.${k}`, targetVal[k], outParts);
+      }
+      return;
+    }
+    outParts.push({ [prefix]: targetVal });
+  }
+
   function buildFieldOpCondition(field, opObj) {
     const syms = Object.getOwnPropertySymbols(opObj);
     const plainKeys = Object.keys(opObj);
@@ -358,6 +387,23 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
         parts.push({ [field]: val instanceof RegExp ? val : new RegExp(String(val)) });
       } else if (sym === Op.iRegexp) {
         parts.push({ [field]: val instanceof RegExp ? new RegExp(val.source, 'i') : new RegExp(String(val), 'i') });
+      } else if (sym === Op.contains) {
+        if (Array.isArray(val)) {
+          if (val.length > 0) parts.push({ [field]: { $all: val } });
+        } else if (val && typeof val === 'object' && !(val instanceof Date)) {
+          flattenContainsCondition(field, val, parts);
+        } else {
+          parts.push({ [field]: val });
+        }
+      } else if (sym === Op.notContains) {
+        if (Array.isArray(val)) {
+          if (val.length > 0) parts.push({ [field]: { $nin: val } });
+        } else {
+          parts.push({ [field]: { $ne: val } });
+        }
+      } else if (sym === Op.overlap) {
+        const arr = Array.isArray(val) ? val : [val];
+        parts.push({ [field]: { $in: arr } });
       } else if (sym === Op.is) {
         parts.push({ [field]: val });
       } else if (sym === Op.not) {
@@ -369,13 +415,38 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
       }
     }
 
+    if (parts.length === 0) return {};
     if (parts.length === 1) return parts[0];
     return { $and: parts };
+  }
+
+  function applyParanoidFilter(filter, opts = {}) {
+    if (!isParanoid || opts.paranoid === false) return filter || {};
+    const notDeleted = { $or: [{ [deletedAtField]: null }, { [deletedAtField]: { $exists: false } }] };
+    if (!filter || (Object.keys(filter).length === 0 && Reflect.ownKeys(filter).length === 0)) {
+      return notDeleted;
+    }
+    return { $and: [filter, notDeleted] };
+  }
+
+  function hasRequiredIncludeFilter(includeOpt) {
+    if (!includeOpt) return false;
+    const list = Array.isArray(includeOpt) ? includeOpt : [includeOpt];
+    return list.some(inc => {
+      if (!inc || typeof inc !== 'object' || inc._isHydroModel) return false;
+      if (inc.required || inc.where) return true;
+      return hasRequiredIncludeFilter(inc.include);
+    });
   }
 
   function buildMongoFilter(whereObj) {
     if (!whereObj) return {};
     if (whereObj.__where) return buildSeqWhereClause(whereObj);
+    if (whereObj.__notContains) {
+      const f = resolveFieldName(whereObj.__notContains.field);
+      return { [f]: { $ne: whereObj.__notContains.value } };
+    }
+    if (whereObj.__literal) return {};
     if (Array.isArray(whereObj)) {
       const mapped = whereObj.map(buildMongoFilter).filter(c => Object.keys(c).length > 0 || Reflect.ownKeys(c).length > 0);
       if (mapped.length === 0) return {};
@@ -460,14 +531,20 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
       }
 
       if (timestamps) {
-        if (initialData.createdAt !== undefined) this._data.createdAt = initialData.createdAt;
-        if (initialData.updatedAt !== undefined) this._data.updatedAt = initialData.updatedAt;
+        if (hasCreatedAt) {
+          const cVal = initialData.createdAt !== undefined ? initialData.createdAt : initialData.created_at;
+          if (cVal !== undefined) this._data.createdAt = cVal;
+        }
+        if (hasUpdatedAt) {
+          const uVal = initialData.updatedAt !== undefined ? initialData.updatedAt : initialData.updated_at;
+          if (uVal !== undefined) this._data.updatedAt = uVal;
+        }
       }
 
       // Copy any extra dynamic attributes attached to raw doc (e.g. aggregates)
       for (const [k, v] of Object.entries(initialData)) {
         if (k === '_id' || k === '__v') continue;
-        if (!(k in attributes) && k !== 'createdAt' && k !== 'updatedAt') {
+        if (!(k in attributes) && k !== 'createdAt' && k !== 'updatedAt' && k !== 'created_at' && k !== 'updated_at') {
           this._data[k] = v;
         }
       }
@@ -531,11 +608,17 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
       }
 
       if (timestamps) {
-        if ((!allowed || allowed.has('createdAt')) && (!excluded || !excluded.has('createdAt')) && this._data.createdAt !== undefined) {
-          out.createdAt = this._data.createdAt;
+        if (hasCreatedAt && this._data.createdAt !== undefined) {
+          if ((!allowed || allowed.has('createdAt')) && (!excluded || !excluded.has('createdAt'))) {
+            out.createdAt = this._data.createdAt;
+            if (underscored) out.created_at = this._data.createdAt;
+          }
         }
-        if ((!allowed || allowed.has('updatedAt')) && (!excluded || !excluded.has('updatedAt')) && this._data.updatedAt !== undefined) {
-          out.updatedAt = this._data.updatedAt;
+        if (hasUpdatedAt && this._data.updatedAt !== undefined) {
+          if ((!allowed || allowed.has('updatedAt')) && (!excluded || !excluded.has('updatedAt'))) {
+            out.updatedAt = this._data.updatedAt;
+            if (underscored) out.updated_at = this._data.updatedAt;
+          }
         }
       }
 
@@ -583,8 +666,8 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
         }
 
         if (timestamps) {
-          if (!this._data.createdAt) this._data.createdAt = now;
-          this._data.updatedAt = now;
+          if (hasCreatedAt && !this._data.createdAt) this._data.createdAt = now;
+          if (hasUpdatedAt) this._data.updatedAt = now;
         }
 
         const insertDoc = {};
@@ -594,8 +677,8 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
           }
         }
         if (timestamps) {
-          insertDoc.createdAt = this._data.createdAt;
-          insertDoc.updatedAt = this._data.updatedAt;
+          if (hasCreatedAt) insertDoc.createdAt = this._data.createdAt;
+          if (hasUpdatedAt) insertDoc.updatedAt = this._data.updatedAt;
         }
 
         try {
@@ -616,7 +699,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
           await fnHook(this, opts);
         }
 
-        if (timestamps) {
+        if (timestamps && hasUpdatedAt) {
           this._data.updatedAt = now;
           this._changed.add('updatedAt');
         }
@@ -627,7 +710,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
             updatePayload[attrName] = this._data[attrName] === undefined ? null : this._data[attrName];
           }
         }
-        if (timestamps) {
+        if (timestamps && hasUpdatedAt) {
           updatePayload.updatedAt = this._data.updatedAt;
         }
 
@@ -665,7 +748,18 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     async destroy(opts = {}) {
       const session = opts.transaction?.session || undefined;
       const pkVal = this._data[primaryKeyField];
-      await MongooseModel.deleteOne({ [primaryKeyField]: pkVal }, session ? { session } : {});
+      if (isParanoid && !opts.force) {
+        const deletedAt = new Date();
+        this._data[deletedAtField] = deletedAt;
+        const setPayload = { [deletedAtField]: deletedAt };
+        if (hasUpdatedAt) {
+          this._data.updatedAt = deletedAt;
+          setPayload.updatedAt = deletedAt;
+        }
+        await MongooseModel.updateOne({ [primaryKeyField]: pkVal }, { $set: setPayload }, session ? { session } : {});
+      } else {
+        await MongooseModel.deleteOne({ [primaryKeyField]: pkVal }, session ? { session } : {});
+      }
       for (const fnHook of hooks.afterDestroy) {
         await fnHook(this, opts);
       }
@@ -719,15 +813,37 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
   }
 
   if (timestamps) {
-    for (const tsField of ['createdAt', 'updatedAt']) {
-      if (!(tsField in ModelInstance.prototype)) {
-        Object.defineProperty(ModelInstance.prototype, tsField, {
-          enumerable: true,
-          configurable: true,
-          get() { return this._data[tsField]; },
-          set(val) { this._data[tsField] = val; }
-        });
-      }
+    if (hasCreatedAt && !('createdAt' in ModelInstance.prototype)) {
+      Object.defineProperty(ModelInstance.prototype, 'createdAt', {
+        enumerable: true,
+        configurable: true,
+        get() { return this._data.createdAt; },
+        set(val) { this._data.createdAt = val; }
+      });
+    }
+    if (hasCreatedAt && !('created_at' in ModelInstance.prototype)) {
+      Object.defineProperty(ModelInstance.prototype, 'created_at', {
+        enumerable: false,
+        configurable: true,
+        get() { return this._data.createdAt; },
+        set(val) { this._data.createdAt = val; }
+      });
+    }
+    if (hasUpdatedAt && !('updatedAt' in ModelInstance.prototype)) {
+      Object.defineProperty(ModelInstance.prototype, 'updatedAt', {
+        enumerable: true,
+        configurable: true,
+        get() { return this._data.updatedAt; },
+        set(val) { this._data.updatedAt = val; }
+      });
+    }
+    if (hasUpdatedAt && !('updated_at' in ModelInstance.prototype)) {
+      Object.defineProperty(ModelInstance.prototype, 'updated_at', {
+        enumerable: false,
+        configurable: true,
+        get() { return this._data.updatedAt; },
+        set(val) { this._data.updatedAt = val; }
+      });
     }
   }
 
@@ -889,6 +1005,49 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
             return meta.type === 'hasOne' ? val !== null : (Array.isArray(val) && val.length > 0);
           });
         }
+      } else if (meta.type === 'belongsToMany') {
+        const ThroughModel = meta.through;
+        const parentPkVals = Array.from(new Set(filteredParents.map(p => p[primaryKeyField]).filter(v => v !== null && v !== undefined)));
+        const sourceFk = ThroughModel._resolveFieldName(meta.foreignKey || `${modelName.toLowerCase()}_id`);
+        const targetFk = ThroughModel._resolveFieldName(meta.otherKey || `${TargetModel._modelName.toLowerCase()}_id`);
+        const linkRows = parentPkVals.length > 0
+          ? await ThroughModel.findAll({
+              where: { [sourceFk]: { [Op.in]: parentPkVals } },
+              raw: true,
+              transaction
+            })
+          : [];
+        const targetIds = Array.from(new Set(linkRows.map(r => r[targetFk]).filter(v => v !== null && v !== undefined)));
+        const targetWhere = incCfg.where
+          ? { [Op.and]: [{ [targetPk]: { [Op.in]: targetIds } }, incCfg.where] }
+          : { [targetPk]: { [Op.in]: targetIds } };
+        const children = targetIds.length > 0
+          ? await TargetModel.findAll({
+              where: targetWhere,
+              attributes: incCfg.attributes,
+              include: incCfg.include,
+              order: incCfg.order,
+              transaction
+            })
+          : [];
+        const childMap = new Map(children.map(c => [String(c[targetPk]), c]));
+        const grouped = new Map();
+        for (const lr of linkRows) {
+          const pkKey = String(lr[sourceFk]);
+          const tgtObj = childMap.get(String(lr[targetFk]));
+          if (!tgtObj) continue;
+          if (!grouped.has(pkKey)) grouped.set(pkKey, []);
+          grouped.get(pkKey).push(tgtObj);
+        }
+        for (const p of filteredParents) {
+          p._associations[incCfg.as] = grouped.get(String(p[primaryKeyField])) || [];
+        }
+        if (incCfg.required) {
+          filteredParents = filteredParents.filter(p => {
+            const val = p._associations[incCfg.as];
+            return Array.isArray(val) && val.length > 0;
+          });
+        }
       }
     }
 
@@ -930,6 +1089,18 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
       registerAssociation(asName, { type: 'belongsTo', target, foreignKey: opts.foreignKey || `${asName}Id`, as: asName });
     },
 
+    belongsToMany(target, opts = {}) {
+      const asName = opts.as || `${target._modelName.toLowerCase()}s`;
+      registerAssociation(asName, {
+        type: 'belongsToMany',
+        target,
+        through: opts.through,
+        foreignKey: opts.foreignKey || `${modelName.toLowerCase()}_id`,
+        otherKey: opts.otherKey || `${target._modelName.toLowerCase()}_id`,
+        as: asName
+      });
+    },
+
     beforeCreate(fnHook) { hooks.beforeCreate.push(fnHook); },
     beforeUpdate(fnHook) { hooks.beforeUpdate.push(fnHook); },
     afterDestroy(fnHook) { hooks.afterDestroy.push(fnHook); },
@@ -948,7 +1119,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     async findAll(opts = {}) {
       await db.ensureConnected();
       const session = opts.transaction?.session || undefined;
-      const filter = buildMongoFilter(opts.where);
+      const filter = applyParanoidFilter(buildMongoFilter(opts.where), opts);
       const orderList = parseOrderList(opts.order);
 
       // Handle GROUP BY queries (e.g. distinct department list)
@@ -967,14 +1138,18 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
       }
 
       const assocOrder = hasAssociationOrder(orderList);
+      const postSliceNeeded = assocOrder || hasRequiredIncludeFilter(opts.include);
       let query = MongooseModel.find(filter).lean();
       if (session) query = query.session(session);
 
-      if (!assocOrder) {
+      if (!postSliceNeeded) {
         const mongoSort = buildMongoSort(orderList);
         if (mongoSort) query = query.sort(mongoSort);
         if (opts.offset !== undefined && opts.offset !== null) query = query.skip(Number(opts.offset));
         if (opts.limit !== undefined && opts.limit !== null) query = query.limit(Number(opts.limit));
+      } else if (!assocOrder) {
+        const mongoSort = buildMongoSort(orderList);
+        if (mongoSort) query = query.sort(mongoSort);
       }
 
       const docs = await query.exec();
@@ -989,8 +1164,10 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
         instances = await resolveIncludes(instances, opts.include, opts.transaction);
       }
 
-      if (assocOrder) {
-        instances = sortInstancesInMemory(instances, orderList);
+      if (postSliceNeeded) {
+        if (assocOrder) {
+          instances = sortInstancesInMemory(instances, orderList);
+        }
         const start = opts.offset ? Number(opts.offset) : 0;
         const end = opts.limit ? start + Number(opts.limit) : undefined;
         instances = instances.slice(start, end);
@@ -1018,8 +1195,18 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     },
 
     async findAndCountAll(opts = {}) {
+      if (hasRequiredIncludeFilter(opts.include)) {
+        const unpaged = await Model.findAll({
+          ...opts,
+          limit: undefined,
+          offset: undefined
+        });
+        const start = opts.offset ? Number(opts.offset) : 0;
+        const end = opts.limit ? start + Number(opts.limit) : undefined;
+        return { count: unpaged.length, rows: unpaged.slice(start, end) };
+      }
       const [count, rows] = await Promise.all([
-        Model.count({ where: opts.where, transaction: opts.transaction }),
+        Model.count({ where: opts.where, paranoid: opts.paranoid, transaction: opts.transaction }),
         Model.findAll(opts)
       ]);
       return { count, rows };
@@ -1028,7 +1215,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
     async count(opts = {}) {
       await db.ensureConnected();
       const session = opts.transaction?.session || undefined;
-      const filter = buildMongoFilter(opts.where);
+      const filter = applyParanoidFilter(buildMongoFilter(opts.where), opts);
       let q = MongooseModel.countDocuments(filter);
       if (session) q = q.session(session);
       return q.exec();
@@ -1133,8 +1320,8 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
         }
 
         if (timestamps) {
-          if (!inst._data.createdAt) inst._data.createdAt = now;
-          inst._data.updatedAt = now;
+          if (hasCreatedAt && !inst._data.createdAt) inst._data.createdAt = now;
+          if (hasUpdatedAt) inst._data.updatedAt = now;
         }
 
         const doc = {};
@@ -1142,8 +1329,8 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
           if (inst._data[attrName] !== undefined) doc[attrName] = inst._data[attrName];
         }
         if (timestamps) {
-          doc.createdAt = inst._data.createdAt;
-          doc.updatedAt = inst._data.updatedAt;
+          if (hasCreatedAt) doc.createdAt = inst._data.createdAt;
+          if (hasUpdatedAt) doc.updatedAt = inst._data.updatedAt;
         }
         inst.isNewRecord = false;
         inst._prevData = { ...inst._data };
@@ -1182,7 +1369,7 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
           updateSet[canon] = v;
         }
       }
-      if (timestamps) {
+      if (timestamps && hasUpdatedAt) {
         updateSet.updatedAt = new Date();
       }
 
@@ -1243,10 +1430,17 @@ function defineModel(db, modelName, rawAttributes, options = {}) {
         return count;
       }
       const filter = buildMongoFilter(opts.where);
+      if (isParanoid && !opts.force && !opts.truncate) {
+        const deletedAt = new Date();
+        const setPayload = { [deletedAtField]: deletedAt };
+        if (hasUpdatedAt) setPayload.updatedAt = deletedAt;
+        const res = await MongooseModel.updateMany(filter, { $set: setPayload }, session ? { session } : {});
+        return res.modifiedCount ?? res.matchedCount ?? 0;
+      }
       if (hooks.afterDestroy.length > 0) {
-        const docs = await Model.findAll({ where: opts.where, transaction: opts.transaction });
+        const docs = await Model.findAll({ where: opts.where, paranoid: false, transaction: opts.transaction });
         for (const doc of docs) {
-          await doc.destroy({ transaction: opts.transaction });
+          await doc.destroy({ force: opts.force, transaction: opts.transaction });
         }
         return docs.length;
       }
